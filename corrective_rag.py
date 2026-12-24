@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import io
 import json
 import os
-import pprint
 import re
 from typing import Any, Dict, TypedDict
 
@@ -557,29 +557,731 @@ def build_graph():
     return workflow.compile()
 
 
-def format_document(doc: Document) -> str:
-    return f"""
-    Source: {doc.metadata.get('source', 'Unknown')}
-    Title: {doc.metadata.get('title', 'No title')}
-    Content: {doc.page_content[:200]}...
-    """
-
-
-def format_state(state: dict) -> str:
-    formatted = {}
-    for key, value in state.items():
-        if key == "config":
-            continue  # never display API keys / internal config
-        if key == "documents":
-            formatted[key] = [format_document(doc) for doc in value]
-        else:
-            formatted[key] = value
-    return formatted
-
-
 # ---------------------------------------------------------------------------
-# Streamlit UI
+# Streamlit UI — restrained, Apple-inspired dark interface
 # ---------------------------------------------------------------------------
+
+BRAND_ICON = (
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M5 7.5C5 6.11929 6.11929 5 7.5 5H16.5C17.8807 5 19 6.11929 19 7.5V12'
+    'C19 13.3807 17.8807 14.5 16.5 14.5H11L7.5 18V14.5H7.5C6.11929 14.5 5 13.3807 5 12V7.5Z" '
+    'stroke="#F5F5F7" stroke-width="1.8" stroke-linejoin="round"/>'
+    '<path d="M9 9.5H15" stroke="#F5F5F7" stroke-width="1.8" stroke-linecap="round"/>'
+    '</svg>'
+)
+
+FOOTER_HTML = '<div class="footer-note">OpenRouter&nbsp;&nbsp;·&nbsp;&nbsp;Qdrant&nbsp;&nbsp;·&nbsp;&nbsp;LangGraph</div>'
+
+STEP_META = {
+    "retrieve": ("Retrieval", "Qdrant similarity search"),
+    "grade_documents": ("Relevance grading", "Evidence check"),
+    "transform_query": ("Query rewrite", "Search optimization"),
+    "web_search": ("Web search", "OpenRouter web search"),
+    "generate": ("Answer synthesis", "Grounded response"),
+}
+
+THEME_CSS = """
+<style>
+:root {
+    --bg: #000000;
+    --surface: #111113;
+    --surface-2: #1c1c1e;
+    --surface-3: #2c2c2e;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #6e6e73;
+    --accent: #2997ff;
+    --green: #30d158;
+    --yellow: #ffd60a;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+        "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html, body, .stApp, [class*="css"] {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+.stApp {
+    background:
+        radial-gradient(900px 420px at 50% -180px, rgba(41, 151, 255, 0.07), transparent 70%),
+        var(--bg);
+    color: var(--text);
+}
+
+[data-testid="stHeader"] {
+    background: transparent;
+}
+[data-testid="stToolbar"] {
+    background: transparent;
+}
+[data-testid="stStatusWidget"], [data-testid="stMainMenu"],
+[data-testid="stAppDeployButton"], [data-testid="stDecoration"], #MainMenu, footer {
+    display: none !important;
+}
+
+.block-container {
+    padding-top: 2.1rem;
+    padding-bottom: 3.5rem;
+    max-width: 960px;
+}
+
+/* ---------------- Sidebar ---------------- */
+
+[data-testid="stSidebar"] {
+    background: #0a0a0b;
+    border-right: 1px solid var(--border);
+}
+[data-testid="stSidebar"] > div:first-child {
+    padding-top: 1.25rem;
+}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    padding-top: 0.9rem;
+    padding-bottom: 1.5rem;
+}
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {
+    height: 34px;
+    min-height: 0;
+    padding: 0;
+}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+    padding-top: 0.15rem;
+}
+[data-testid="stSidebarCollapseButton"],
+[data-testid="stExpandSidebarButton"] {
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stExpandSidebarButton"] button {
+    width: 32px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border: none !important;
+    border-radius: 8px;
+    background: transparent !important;
+    transition: background 0.15s ease;
+}
+[data-testid="stSidebarCollapseButton"] button:hover,
+[data-testid="stExpandSidebarButton"] button:hover {
+    background: rgba(255, 255, 255, 0.07) !important;
+}
+[data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"],
+[data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"] {
+    color: #8e8e93 !important;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.7rem;
+}
+.brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    background: #1c1c1e;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.brand-name {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+}
+.brand-sub {
+    font-size: 0.7rem;
+    color: var(--text-tertiary);
+    margin-top: 0.1rem;
+}
+.side-status {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1.45rem;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+}
+.side-status .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+}
+.side-status.warn .dot {
+    background: var(--yellow);
+}
+.side-label {
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+    margin: 1.35rem 0 0.5rem;
+}
+.side-meta {
+    display: flex;
+    flex-direction: column;
+}
+.side-meta-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.side-meta-row:first-child {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.side-meta-row span {
+    font-size: 0.64rem;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.side-meta-row code {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-secondary);
+    background: transparent;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* ---------------- Hero ---------------- */
+
+.hero {
+    padding: 0.6rem 0 2rem;
+    max-width: 720px;
+}
+.hero h1 {
+    font-family: var(--font-sans) !important;
+    font-size: clamp(2.3rem, 4.7vw, 3.35rem) !important;
+    line-height: 1.06 !important;
+    letter-spacing: -0.03em !important;
+    font-weight: 700 !important;
+    color: var(--text);
+    margin: 0 0 0.85rem !important;
+    padding: 0 !important;
+}
+.hero p {
+    font-size: 1.04rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+    margin: 0;
+    max-width: 620px;
+}
+.hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.7rem;
+    margin-top: 1rem;
+    font-size: 0.72rem;
+    color: var(--text-tertiary);
+}
+.hero-meta span + span::before {
+    content: "·";
+    margin-right: 0.7rem;
+    color: #48484a;
+}
+
+/* ---------------- Cards ---------------- */
+
+.st-key-doc_card, .st-key-query_card, .st-key-answer_card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 1.6rem 1.75rem 1.65rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    margin-bottom: 1rem;
+}
+.st-key-answer_card {
+    border-color: rgba(255, 255, 255, 0.12);
+    margin-top: 1.35rem;
+}
+.st-key-doc_card [data-testid="stTextInput"], .st-key-query_card [data-testid="stTextInput"] {
+    margin-bottom: 0;
+}
+
+.section-head {
+    margin-bottom: 1rem;
+}
+.section-title {
+    font-size: 1.22rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin-bottom: 0.3rem;
+}
+.section-desc {
+    font-size: 0.86rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    margin: 0;
+}
+.section-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    margin: 1.35rem 0 0.55rem;
+}
+
+/* ---------------- Controls ---------------- */
+
+.stTextInput label, .stFileUploader label {
+    color: var(--text-secondary) !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    margin-bottom: 0.1rem;
+}
+.stTextInput input {
+    background: var(--surface-2) !important;
+    color: var(--text) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-radius: 10px !important;
+    padding: 0.68rem 0.85rem !important;
+    font-size: 0.9rem !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    box-shadow: none !important;
+}
+.stTextInput input::placeholder {
+    color: #5a5a5e !important;
+}
+.stTextInput input:focus {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px rgba(41, 151, 255, 0.22) !important;
+}
+
+.stRadio > div[role="radiogroup"] {
+    display: inline-flex !important;
+    gap: 2px;
+    padding: 2px;
+    background: var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    flex-wrap: nowrap;
+}
+.stRadio > div[role="radiogroup"] label {
+    background: transparent !important;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 0.38rem 0.85rem !important;
+    margin: 0 !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+    color: var(--text-secondary) !important;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.stRadio > div[role="radiogroup"] label:hover {
+    color: var(--text) !important;
+}
+.stRadio > div[role="radiogroup"] label:has(input:checked) {
+    background: #3a3a3c !important;
+    color: #ffffff !important;
+}
+.stRadio [data-testid="stRadioOption"] > div > div:first-child {
+    display: none !important;
+}
+.stRadio [data-testid="stRadioOption"] {
+    padding: 0.38rem 0.9rem !important;
+}
+
+[data-testid="stFileUploaderDropzone"] {
+    background: #0d0d0e;
+    border: 1px dashed rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    padding: 1rem;
+}
+[data-testid="stFileUploaderDropzone"]:hover {
+    border-color: rgba(255, 255, 255, 0.3);
+}
+[data-testid="stFileUploaderDropzone"] button {
+    background: var(--surface-3) !important;
+    color: var(--text) !important;
+    border: 1px solid transparent !important;
+    border-radius: 8px !important;
+    font-weight: 500;
+}
+
+.stButton button {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 980px;
+    font-weight: 500;
+    font-size: 0.78rem;
+    font-family: var(--font-sans);
+    padding: 0.5rem 0.85rem;
+    box-shadow: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.stButton button:hover {
+    background: var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+.stButton button:focus:not(:active) {
+    box-shadow: 0 0 0 3px rgba(41, 151, 255, 0.25);
+}
+
+[data-testid="stAlert"] {
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 0.82rem;
+}
+
+[data-testid="stExpander"] {
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    background: transparent !important;
+    overflow: hidden;
+    margin-bottom: 0.5rem !important;
+}
+[data-testid="stExpander"] summary {
+    padding: 0.72rem 1rem !important;
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: #d2d2d7;
+}
+[data-testid="stExpander"] summary:hover {
+    background: rgba(255, 255, 255, 0.03);
+    color: #ffffff;
+}
+[data-testid="stExpander"] svg {
+    color: var(--text-tertiary);
+}
+
+[data-testid="stSpinner"] {
+    color: var(--text-secondary);
+}
+
+/* ---------------- Index status ---------------- */
+
+.index-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.9rem;
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+}
+.index-status .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    flex: 0 0 6px;
+}
+.index-status .sep {
+    color: #48484a;
+}
+.index-status code {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-tertiary);
+    background: transparent;
+    padding: 0;
+}
+
+/* ---------------- Workflow path ---------------- */
+
+.pipeline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.6rem;
+    margin: 1.5rem 0 0.85rem;
+}
+.pipeline-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    font-size: 0.76rem;
+    color: var(--text);
+}
+.pipeline-step .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.pipeline-sep {
+    color: #48484a;
+    font-size: 0.75rem;
+}
+
+/* ---------------- Trace content ---------------- */
+
+.trace-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+}
+.trace-pill {
+    font-size: 0.7rem;
+    font-weight: 500;
+    padding: 0.28rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+}
+.trace-pill.good {
+    color: #7ee787;
+    background: rgba(48, 209, 88, 0.11);
+}
+.trace-pill.warn {
+    color: #ffd60a;
+    background: rgba(255, 214, 10, 0.10);
+}
+.trace-pill.accent {
+    color: #6cb6ff;
+    background: rgba(41, 151, 255, 0.12);
+}
+.doc-item {
+    padding: 0.78rem 0.9rem;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: #0b0b0c;
+    margin-bottom: 0.5rem;
+}
+.doc-item-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 0.16rem;
+    overflow-wrap: anywhere;
+}
+.doc-item-source {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    color: var(--text-tertiary);
+    margin-bottom: 0.42rem;
+    overflow-wrap: anywhere;
+}
+.doc-item-source a {
+    color: #6cb6ff;
+    text-decoration: none;
+}
+.doc-item-source a:hover {
+    text-decoration: underline;
+}
+.doc-item-snippet {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+.query-box {
+    padding: 0.8rem 0.9rem;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: #0b0b0c;
+    font-size: 0.82rem;
+    color: #d2d2d7;
+    line-height: 1.55;
+}
+.query-box .label {
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-tertiary);
+    display: block;
+    margin-bottom: 0.25rem;
+}
+.query-arrow {
+    text-align: center;
+    color: var(--text-tertiary);
+    padding: 0.3rem 0;
+    font-size: 0.8rem;
+}
+
+/* ---------------- Answer ---------------- */
+
+.answer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.7rem;
+}
+.answer-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-tertiary);
+}
+.answer-label .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.st-key-answer_body [data-testid="stMarkdownContainer"] p {
+    font-size: 1.02rem;
+    line-height: 1.65;
+    color: var(--text);
+}
+.st-key-answer_body [data-testid="stMarkdownContainer"] li {
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 0.95rem;
+}
+.answer-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+    margin-top: 1.05rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border);
+}
+.answer-sources .src-label {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    margin-right: 0.2rem;
+}
+.source-chip {
+    display: inline-block;
+    font-size: 0.68rem;
+    color: var(--text-secondary);
+    padding: 0.28rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--surface-2);
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none !important;
+}
+a.source-chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+}
+
+.notice-card {
+    padding: 1.4rem 1.6rem;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    line-height: 1.55;
+}
+.notice-card strong {
+    color: var(--text);
+}
+
+.footer-note {
+    margin-top: 2.4rem;
+    text-align: center;
+    color: #48484a;
+    font-size: 0.68rem;
+}
+
+@media (max-width: 780px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+        padding-top: 1.4rem;
+    }
+    .st-key-doc_card, .st-key-query_card, .st-key-answer_card {
+        padding: 1.2rem;
+    }
+}
+</style>
+"""
+
+
+def _esc(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _render_html(markup: str) -> None:
+    st.markdown(markup, unsafe_allow_html=True)
+
+
+def _shorten(text: str, limit: int = 280) -> str:
+    cleaned = " ".join(str(text).split())
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 1].rstrip() + "…"
+
+
+def _set_example_question(prompt: str) -> None:
+    st.session_state.user_question = prompt
+
+
+def _clean_snippet(doc: Document) -> str:
+    """Strip web-search scaffolding and markup so trace snippets stay readable."""
+    text = str(doc.page_content or "")
+    if text.startswith("Title:") and "\nContent:" in text:
+        text = text.split("\nContent:", 1)[1]
+    text = re.sub(r"<[^>]+>", " ", text)
+    return html.unescape(text)
+
+
+def _doc_card(doc: Document, limit: int = 280) -> str:
+    title = _esc(doc.metadata.get("title") or "Untitled passage")
+    source = str(doc.metadata.get("source") or "")
+    snippet = _esc(_shorten(_clean_snippet(doc), limit))
+    if source.startswith(("http://", "https://")):
+        shown = _shorten(source, 64)
+        source_html = f'<a href="{_esc(source)}" target="_blank" rel="noopener noreferrer">{_esc(shown)}</a>'
+    else:
+        source_html = _esc(source or "local document")
+    return (
+        '<div class="doc-item">'
+        f'<div class="doc-item-title">{title}</div>'
+        f'<div class="doc-item-source">{source_html}</div>'
+        f'<div class="doc-item-snippet">{snippet}</div>'
+        '</div>'
+    )
+
+
+def _source_chip_html(title: str, source: str) -> str:
+    label = _esc(_shorten(title or source, 46))
+    if source.startswith(("http://", "https://")):
+        return (
+            f'<a class="source-chip" href="{_esc(source)}" target="_blank" rel="noopener noreferrer" '
+            f'title="{_esc(source)}">{label}</a>'
+        )
+    return f'<span class="source-chip" title="{_esc(source)}">{label}</span>'
+
+
+def collect_sources(final_state: Dict[str, Any], limit: int = 6) -> list[tuple[str, str]]:
+    sources: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for doc in final_state.get("documents", []):
+        title = str(doc.metadata.get("title") or doc.metadata.get("source") or "Source")
+        source = str(doc.metadata.get("source") or "")
+        key = (title, source)
+        if key in seen:
+            continue
+        seen.add(key)
+        sources.append((title, source))
+        if len(sources) >= limit:
+            break
+    return sources
 
 
 def initialize_session_state() -> None:
@@ -592,12 +1294,30 @@ def initialize_session_state() -> None:
         st.session_state.doc_url = DEFAULT_DOC_URL
         st.session_state.collections = {}
         st.session_state.chunk_counts = {}
+        st.session_state.dimensions = {}
+        st.session_state.user_question = ""
 
 
-def setup_sidebar() -> None:
-    """Setup sidebar for OpenRouter configuration."""
+def render_sidebar() -> None:
+    """Sidebar with OpenRouter configuration and runtime metadata."""
     with st.sidebar:
-        st.subheader("OpenRouter Configuration")
+        _render_html(
+            '<div class="brand">'
+            f'<div class="brand-mark">{BRAND_ICON}</div>'
+            '<div><div class="brand-name">Corrective RAG</div>'
+            '<div class="brand-sub">Evidence-first retrieval</div></div>'
+            '</div>'
+        )
+
+        has_credentials = bool(
+            str(st.session_state.get("openrouter_api_key", "")).strip()
+            and str(st.session_state.get("openrouter_model", "")).strip()
+        )
+        status_class = "side-status" if has_credentials else "side-status warn"
+        status_text = "OpenRouter · Qdrant ready" if has_credentials else "OpenRouter key required"
+        _render_html(f'<div class="{status_class}"><span class="dot"></span>{status_text}</div>')
+
+        _render_html('<div class="side-label">Configuration</div>')
         st.text_input(
             "OpenRouter API Key",
             type="password",
@@ -609,97 +1329,288 @@ def setup_sidebar() -> None:
             key="openrouter_model",
             help="Any OpenRouter model slug, e.g. anthropic/claude-sonnet-4.6 or a :free model.",
         )
-        st.caption(f"Embeddings: `{st.session_state.openrouter_embedding_model}` (via OpenRouter)")
-        st.caption(f"Vector store: Qdrant at `{QDRANT_URL}`")
 
-        if not st.session_state.openrouter_api_key or not st.session_state.openrouter_model:
-            st.warning("Please provide an OpenRouter API key and model")
-            st.stop()
+        embedding_model = _esc(st.session_state.get("openrouter_embedding_model", DEFAULT_EMBEDDING_MODEL))
+        qdrant_label = _esc(QDRANT_URL.replace("http://", "").replace("https://", ""))
+        _render_html(
+            '<div class="side-label">Runtime</div>'
+            '<div class="side-meta">'
+            f'<div class="side-meta-row"><span>Embeddings</span><code>{embedding_model}</code></div>'
+            f'<div class="side-meta-row"><span>Vector store</span><code>{qdrant_label}</code></div>'
+            '</div>'
+        )
 
-        st.session_state.initialized = True
+
+def render_hero() -> None:
+    _render_html(
+        '<section class="hero">'
+        '<h1>Retrieval that checks its work.</h1>'
+        '<p>Ask questions against your documents. Every passage is graded for relevance, '
+        'weak queries are rewritten, and missing evidence is filled from live web search.</p>'
+        '<div class="hero-meta"><span>OpenRouter</span><span>Qdrant</span><span>LangGraph</span></div>'
+        '</section>'
+    )
+
+
+def section_header(title: str, description: str) -> None:
+    _render_html(
+        '<div class="section-head">'
+        f'<div class="section-title">{_esc(title)}</div>'
+        f'<p class="section-desc">{_esc(description)}</p>'
+        '</div>'
+    )
+
+
+def render_path(steps_done: list[str]) -> None:
+    if not steps_done:
+        return
+    labels = []
+    for node in steps_done:
+        title = STEP_META.get(node, (node.replace("_", " ").title(), ""))[0]
+        labels.append(f'<span class="pipeline-step"><span class="dot"></span>{_esc(title)}</span>')
+    _render_html('<div class="pipeline">' + '<span class="pipeline-sep">→</span>'.join(labels) + '</div>')
+
+
+def render_step_details(
+    node: str,
+    keys: Dict[str, Any],
+    previous_keys: Dict[str, Any] | None,
+    model: str,
+) -> str:
+    if node == "retrieve":
+        docs = keys.get("documents", [])
+        pills = (
+            f'<span class="trace-pill accent">{len(docs)} passages retrieved</span>'
+            f'<span class="trace-pill">top {RETRIEVAL_TOP_K} nearest vectors</span>'
+        )
+        cards = "".join(_doc_card(doc, 320) for doc in docs)
+        if not cards:
+            cards = '<div class="doc-item-snippet">No passages were retrieved. Check that the collection is indexed.</div>'
+        return f'<div class="trace-summary">{pills}</div>{cards}'
+
+    if node == "grade_documents":
+        docs = keys.get("documents", [])
+        kept = len(docs)
+        previous_docs = (previous_keys or {}).get("documents", [])
+        total = len(previous_docs) if previous_docs else kept
+        filtered = max(total - kept, 0)
+        search = keys.get("run_web_search") == "Yes"
+        pills = (
+            f'<span class="trace-pill good">{kept} relevant</span>'
+            f'<span class="trace-pill">{filtered} filtered</span>'
+        )
+        if search:
+            pills += '<span class="trace-pill warn">weak evidence · rewriting query and searching the web</span>'
+        else:
+            pills += '<span class="trace-pill good">evidence sufficient</span>'
+        cards = "".join(_doc_card(doc, 260) for doc in docs)
+        if not cards:
+            cards = '<div class="doc-item-snippet">No local passages passed the relevance check.</div>'
+        return f'<div class="trace-summary">{pills}</div>{cards}'
+
+    if node == "transform_query":
+        old_question = (previous_keys or {}).get("question", "")
+        new_question = keys.get("question", "")
+        return (
+            '<div class="query-box"><span class="label">Original question</span>'
+            f'{_esc(old_question)}</div>'
+            '<div class="query-arrow">↓</div>'
+            '<div class="query-box"><span class="label">Search-optimized question</span>'
+            f'{_esc(new_question)}</div>'
+        )
+
+    if node == "web_search":
+        docs = keys.get("documents", [])
+        web_docs = [doc for doc in docs if doc.metadata.get("query")]
+        pills = (
+            f'<span class="trace-pill accent">{len(web_docs)} web results</span>'
+            '<span class="trace-pill">OpenRouter web search</span>'
+        )
+        cards = "".join(_doc_card(doc, 320) for doc in web_docs)
+        if not cards:
+            cards = '<div class="doc-item-snippet">No web results were returned.</div>'
+        return f'<div class="trace-summary">{pills}</div>{cards}'
+
+    if node == "generate":
+        docs = keys.get("documents", [])
+        return (
+            '<div class="trace-summary">'
+            f'<span class="trace-pill accent">{len(docs)} context passages</span>'
+            f'<span class="trace-pill">model · {_esc(model)}</span>'
+            '</div>'
+        )
+
+    return f'<div class="doc-item-snippet">{_esc(_shorten(str(keys), 400))}</div>'
 
 
 def main() -> None:
+    st.set_page_config(
+        page_title=APP_TITLE,
+        page_icon="🔍",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
     initialize_session_state()
-    setup_sidebar()
+    _render_html(THEME_CSS)
+    render_sidebar()
+    render_hero()
+
+    api_key = str(st.session_state.get("openrouter_api_key", "")).strip()
+    model = str(st.session_state.get("openrouter_model", "")).strip()
+    embedding_model = st.session_state.get("openrouter_embedding_model", DEFAULT_EMBEDDING_MODEL)
+
+    if not api_key or not model:
+        _render_html(
+            '<div class="notice-card"><strong>Connect OpenRouter to begin.</strong><br>'
+            'Add your API key and chat model in the sidebar, then add a document to start asking questions.'
+            '</div>'
+        )
+        _render_html(FOOTER_HTML)
+        return
 
     config: Dict[str, Any] = {
-        "api_key": st.session_state.openrouter_api_key,
-        "model": st.session_state.openrouter_model,
-        "embedding_model": st.session_state.openrouter_embedding_model,
+        "api_key": api_key,
+        "model": model,
+        "embedding_model": embedding_model,
         "qdrant_url": QDRANT_URL,
         "qdrant_api_key": QDRANT_API_KEY,
         "collection_name": None,
     }
 
-    st.subheader("Document Input")
-    input_option = st.radio("Choose input method:", ["URL", "File Upload"])
+    current_source_key: str | None = None
+    chunk_count: int | None = None
+    dimension: int | None = None
 
-    source_key: str | None = None
-    if input_option == "URL":
-        url = st.text_input("Enter document URL:", key="doc_url").strip()
-        if url:
-            source_key = f"url:{url}"
-    else:
-        uploaded_file = st.file_uploader("Upload a document", type=["pdf", "txt", "md"])
-        if uploaded_file:
-            data = uploaded_file.getvalue()
-            source_key = "file:" + hashlib.sha256(data).hexdigest()
+    with st.container(key="doc_card"):
+        section_header(
+            "Add a document",
+            "Paste a URL or upload a PDF, TXT, or Markdown file. Chunks are embedded through OpenRouter "
+            "and stored in Qdrant.",
+        )
+        input_option = st.radio(
+            "Source type",
+            ["URL", "File Upload"],
+            key="input_option",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
 
-    if source_key and source_key not in st.session_state.collections:
-        try:
-            with st.spinner("Loading document and indexing via OpenRouter embeddings..."):
-                if input_option == "URL":
-                    docs = load_documents(url, is_url=True)
-                else:
-                    docs = load_uploaded_document(uploaded_file.name, data)
-                collection, chunk_count, dimension = build_index(
-                    api_key=config["api_key"],
-                    embedding_model=config["embedding_model"],
-                    qdrant_url=config["qdrant_url"],
-                    qdrant_api_key=config["qdrant_api_key"],
-                    source_key=source_key,
-                    documents=docs,
+        if input_option == "URL":
+            url = st.text_input(
+                "Document URL",
+                key="doc_url",
+                placeholder="https://arxiv.org/pdf/2307.09288.pdf",
+            ).strip()
+            if url:
+                current_source_key = f"url:{url}"
+        else:
+            uploaded_file = st.file_uploader("Upload a document", type=["pdf", "txt", "md"])
+            if uploaded_file:
+                data = uploaded_file.getvalue()
+                current_source_key = "file:" + hashlib.sha256(data).hexdigest()
+
+        if current_source_key and current_source_key not in st.session_state.collections:
+            try:
+                with st.spinner("Indexing document..."):
+                    if input_option == "URL":
+                        docs = load_documents(url, is_url=True)
+                    else:
+                        docs = load_uploaded_document(uploaded_file.name, data)
+                    collection, chunk_count, dimension = build_index(
+                        api_key=config["api_key"],
+                        embedding_model=config["embedding_model"],
+                        qdrant_url=config["qdrant_url"],
+                        qdrant_api_key=config["qdrant_api_key"],
+                        source_key=current_source_key,
+                        documents=docs,
+                    )
+                st.session_state.collections[current_source_key] = collection
+                st.session_state.chunk_counts[current_source_key] = chunk_count
+                st.session_state.dimensions[current_source_key] = dimension
+            except Exception as error:
+                st.error(f"Indexing failed: {error}")
+
+        if current_source_key:
+            config["collection_name"] = st.session_state.collections.get(current_source_key)
+            chunk_count = st.session_state.chunk_counts.get(current_source_key)
+            dimension = st.session_state.dimensions.get(current_source_key)
+            if config["collection_name"] and chunk_count:
+                _render_html(
+                    '<div class="index-status"><span class="dot"></span>'
+                    f'<span>Ready · {chunk_count} {"chunk" if chunk_count == 1 else "chunks"} · {dimension} dimensions</span>'
+                    f'<span class="sep">·</span><code>{_esc(config["collection_name"])}</code>'
+                    '</div>'
                 )
-            st.session_state.collections[source_key] = collection
-            st.session_state.chunk_counts[source_key] = chunk_count
-            st.success(
-                f"Indexed {chunk_count} chunks ({dimension}-dim) into Qdrant collection `{collection}`"
-            )
-        except Exception as error:
-            st.error(f"Indexing failed: {error}")
 
-    if source_key:
-        config["collection_name"] = st.session_state.collections.get(source_key)
-        chunk_count = st.session_state.chunk_counts.get(source_key)
-        if chunk_count:
-            st.caption(f"{chunk_count} chunks indexed and ready for retrieval.")
+    with st.container(key="query_card"):
+        section_header(
+            "Ask a question",
+            "The workflow grades every retrieved passage and searches the web only when local evidence falls short.",
+        )
+        st.text_input(
+            "Your question",
+            key="user_question",
+            placeholder="e.g. What are the key findings and limitations?",
+            label_visibility="collapsed",
+        )
+        example_prompts = ["Summarize the key points", "What are the main findings?", "What are the limitations?"]
+        example_columns = st.columns(3)
+        for index, (column, prompt) in enumerate(zip(example_columns, example_prompts)):
+            with column:
+                st.button(
+                    prompt,
+                    key=f"example_question_{index}",
+                    on_click=_set_example_question,
+                    args=(prompt,),
+                    use_container_width=True,
+                )
 
-    app = build_graph()
-
-    st.title("🔄 Corrective RAG Agent")
-    st.caption("OpenRouter (chat, embeddings, web search) · Qdrant (local vector store) · LangGraph")
-    st.text("A possible query: What are the experiment results and ablation studies in this research paper?")
-
-    user_question = st.text_input("Please enter your question:")
-    if not user_question:
-        return
-
-    if not config["collection_name"]:
-        st.warning("Index a document first before asking a question.")
-        return
-
-    inputs = {"keys": {"question": user_question, "config": config}}
+    user_question = str(st.session_state.get("user_question", "")).strip()
+    steps_done: list[str] = []
+    trace: list[tuple[str, Dict[str, Any], Dict[str, Any] | None]] = []
     final_state: Dict[str, Any] | None = None
-    for output in app.stream(inputs):
-        for key, value in output.items():
-            final_state = value["keys"]
-            with st.expander(f"Step '{key}':"):
-                st.text(pprint.pformat(format_state(value["keys"]), indent=2, width=80))
 
-    final_generation = (final_state or {}).get("generation", "No final generation produced.")
-    st.subheader("Final Generation:")
-    st.write(final_generation)
+    if user_question and not config["collection_name"]:
+        st.warning("Add a document above before asking a question.")
+    elif user_question:
+        app = build_graph()
+        inputs = {"keys": {"question": user_question, "config": config}}
+        previous_keys: Dict[str, Any] | None = None
+        try:
+            with st.spinner("Running retrieval, grading, and synthesis..."):
+                for output in app.stream(inputs):
+                    for node, value in output.items():
+                        current_keys = value["keys"]
+                        trace.append((node, current_keys, previous_keys))
+                        steps_done.append(node)
+                        previous_keys = current_keys
+                        final_state = current_keys
+        except Exception as error:
+            st.error(f"Workflow failed: {error}")
+
+    render_path(steps_done)
+
+    if trace:
+        _render_html('<div class="section-label">Workflow</div>')
+        for node, current_keys, previous_keys in trace:
+            title = STEP_META.get(node, (node.replace("_", " ").title(), ""))[0]
+            with st.expander(title):
+                _render_html(render_step_details(node, current_keys, previous_keys, model))
+
+    if final_state is not None:
+        final_generation = final_state.get("generation") or "No final generation produced."
+        with st.container(key="answer_card"):
+            _render_html('<div class="answer-head"><div class="answer-label"><span class="dot"></span>Answer</div></div>')
+            with st.container(key="answer_body"):
+                st.markdown(final_generation)
+            sources = collect_sources(final_state)
+            if sources:
+                chips = "".join(_source_chip_html(title, source) for title, source in sources)
+                _render_html(
+                    '<div class="answer-sources"><span class="src-label">Sources</span>' + chips + '</div>'
+                )
+
+    _render_html(FOOTER_HTML)
 
 
 if __name__ == "__main__":
