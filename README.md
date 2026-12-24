@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🔄 Corrective RAG Agent
+# Verity
 
-### A retrieval workflow that checks evidence, rewrites queries and falls back to web search
+### Corrective RAG agent — answers that check their own work
 
 [![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C)](https://www.langchain.com/langgraph)
@@ -14,19 +14,29 @@
 
 ## Overview
 
-Corrective RAG Agent is a Streamlit-based RAG application that adds feedback and recovery steps to a conventional retrieve-and-generate pipeline. It retrieves candidate passages from Qdrant, grades their relevance, and can transform the query or use web search when the local evidence is insufficient.
+**Verity** is a corrective RAG (Retrieval-Augmented Generation) agent built with Streamlit. It adds feedback and recovery steps to a conventional retrieve-and-generate pipeline: it retrieves candidate passages from Qdrant, grades their relevance, rewrites weak queries, and falls back to live web search when the local evidence is insufficient.
 
 The implementation uses **OpenRouter** as the single API gateway for chat completions, embeddings and web search, **LangGraph** for workflow orchestration, **Qdrant** as the vector store, and **Streamlit** for the interface.
 
 ## Features
 
-- Retrieve document chunks from Qdrant.
-- Grade retrieved documents for relevance.
-- Transform or rewrite queries when evidence is weak.
-- Fall back to OpenRouter's built-in web search plugin when local documents are insufficient.
-- Generate embeddings through OpenRouter's `/api/v1/embeddings` endpoint.
-- Use a single OpenRouter API key for embeddings, grading, generation and web search.
-- Interact through a Streamlit interface with step-by-step inspection.
+- **Self-correcting retrieval** — grade every retrieved passage and recover when evidence is weak.
+- **Query rewriting** — transform under-specified questions into search-optimized queries.
+- **Web search fallback** — use OpenRouter's built-in web search plugin when local documents are not enough.
+- **One API key** — embeddings, grading, query rewriting, generation and web search all run through OpenRouter.
+- **Bring your own document** — index a web URL or upload a PDF, TXT or Markdown file from the interface.
+- **Inspectable pipeline** — expand each workflow step to review retrieved passages, grading decisions, rewritten queries, web results and the final answer with its sources.
+- **Focused dark interface** — a custom, restrained dark theme with a collapsible sidebar for configuration.
+
+## Interface
+
+Verity ships with a custom dark Streamlit theme defined in `.streamlit/config.toml` and `corrective_rag.py` (no separate frontend build step).
+
+- **Sidebar** — enter your OpenRouter API key and chat model; the embedding model and Qdrant endpoint are shown at a glance.
+- **Knowledge base** — choose a document URL or upload a file. Chunks are embedded through OpenRouter and stored in Qdrant; the card reports the chunk count, vector width and collection name once indexed.
+- **Question** — ask a question or pick one of the starter prompts.
+- **Workflow trace** — follow the path taken by the agent (`Retrieval → Relevance grading → Query rewrite → Web search → Answer synthesis`) and expand any step to inspect its evidence.
+- **Answer** — read the grounded response with clickable source chips.
 
 ## Corrective workflow
 
@@ -62,7 +72,7 @@ Document relevance grading
 | Embeddings | OpenRouter (`openai/text-embedding-3-small` by default) |
 | Relevance grading and generation | OpenRouter chat models |
 | Web search fallback | OpenRouter web plugin |
-| User interface | Streamlit |
+| User interface | Streamlit (custom dark theme) |
 
 ## Prerequisites
 
@@ -114,7 +124,7 @@ Environment variables:
 
 The OpenRouter API key and chat model can also be entered directly in the app sidebar. Never commit credentials.
 
-Run the application:
+Run Verity:
 
 ```bash
 streamlit run corrective_rag.py

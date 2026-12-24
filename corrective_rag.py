@@ -36,7 +36,8 @@ DEFAULT_EMBEDDING_MODEL = os.getenv("OPENROUTER_EMBEDDING_MODEL", "openai/text-e
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 DEFAULT_DOC_URL = os.getenv("DEFAULT_DOC_URL", "https://arxiv.org/pdf/2307.09288.pdf")
-APP_TITLE = "Corrective RAG Agent"
+APP_NAME = "Verity"
+APP_TITLE = "Verity · Corrective RAG Agent"
 APP_URL = "https://github.com/sudeep-06/corrective-rag-agent"
 
 CHUNK_SIZE = 500
@@ -570,7 +571,10 @@ BRAND_ICON = (
     '</svg>'
 )
 
-FOOTER_HTML = '<div class="footer-note">OpenRouter&nbsp;&nbsp;·&nbsp;&nbsp;Qdrant&nbsp;&nbsp;·&nbsp;&nbsp;LangGraph</div>'
+FOOTER_HTML = (
+    '<div class="footer-note">Verity&nbsp;&nbsp;·&nbsp;&nbsp;OpenRouter&nbsp;&nbsp;·&nbsp;&nbsp;'
+    'Qdrant&nbsp;&nbsp;·&nbsp;&nbsp;LangGraph</div>'
+)
 
 STEP_META = {
     "retrieve": ("Retrieval", "Qdrant similarity search"),
@@ -1304,8 +1308,8 @@ def render_sidebar() -> None:
         _render_html(
             '<div class="brand">'
             f'<div class="brand-mark">{BRAND_ICON}</div>'
-            '<div><div class="brand-name">Corrective RAG</div>'
-            '<div class="brand-sub">Evidence-first retrieval</div></div>'
+            '<div><div class="brand-name">Verity</div>'
+            '<div class="brand-sub">Corrective RAG agent</div></div>'
             '</div>'
         )
 
@@ -1344,9 +1348,9 @@ def render_sidebar() -> None:
 def render_hero() -> None:
     _render_html(
         '<section class="hero">'
-        '<h1>Retrieval that checks its work.</h1>'
-        '<p>Ask questions against your documents. Every passage is graded for relevance, '
-        'weak queries are rewritten, and missing evidence is filled from live web search.</p>'
+        '<h1>Answers that check themselves.</h1>'
+        '<p>Verity retrieves from your documents, grades every passage for relevance, '
+        'rewrites weak queries, and fills the gaps with live web search.</p>'
         '<div class="hero-meta"><span>OpenRouter</span><span>Qdrant</span><span>LangGraph</span></div>'
         '</section>'
     )
