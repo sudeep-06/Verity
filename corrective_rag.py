@@ -576,6 +576,51 @@ FOOTER_HTML = (
     'Qdrant&nbsp;&nbsp;·&nbsp;&nbsp;LangGraph</div>'
 )
 
+HOW_IT_WORKS_HTML = """
+<div class="how-intro">Verity checks its own evidence before it writes an answer.</div>
+<div class="flow-list">
+  <div class="flow-item">
+    <div class="flow-num">01</div>
+    <div class="flow-body">
+      <div class="flow-title">Retrieve</div>
+      <div class="flow-desc">Candidate passages are fetched from Qdrant using OpenRouter embeddings.</div>
+    </div>
+  </div>
+  <div class="flow-item">
+    <div class="flow-num">02</div>
+    <div class="flow-body">
+      <div class="flow-title">Grade relevance</div>
+      <div class="flow-desc">Each passage is judged against the question.</div>
+    </div>
+  </div>
+  <div class="flow-branch">
+    <span class="flow-pill good">Sufficient → jump to 05</span>
+    <span class="flow-pill warn">Weak → recover below</span>
+  </div>
+  <div class="flow-item optional">
+    <div class="flow-num">03</div>
+    <div class="flow-body">
+      <div class="flow-title">Rewrite query</div>
+      <div class="flow-desc">The question is transformed into a search-optimized query.</div>
+    </div>
+  </div>
+  <div class="flow-item optional">
+    <div class="flow-num">04</div>
+    <div class="flow-body">
+      <div class="flow-title">Search the web</div>
+      <div class="flow-desc">OpenRouter's web plugin supplies fresh external evidence.</div>
+    </div>
+  </div>
+  <div class="flow-item final">
+    <div class="flow-num">05</div>
+    <div class="flow-body">
+      <div class="flow-title">Answer</div>
+      <div class="flow-desc">The final response is synthesized from the evidence with clickable sources.</div>
+    </div>
+  </div>
+</div>
+"""
+
 STEP_META = {
     "retrieve": ("Retrieval", "Qdrant similarity search"),
     "grade_documents": ("Relevance grading", "Evidence check"),
@@ -1030,6 +1075,111 @@ html, body, .stApp, [class*="css"] {
     font-size: 0.75rem;
 }
 
+/* ---------------- How it works dialog ---------------- */
+
+.st-key-hero_actions {
+    margin-top: -0.3rem;
+    margin-bottom: 1.15rem;
+}
+.st-key-hero_actions .stButton button {
+    background: transparent;
+    color: var(--text-secondary);
+    border-color: rgba(255, 255, 255, 0.14);
+    padding: 0.42rem 0.9rem;
+}
+.st-key-hero_actions .stButton button:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.05);
+}
+[data-testid="stDialogOverlay"] {
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(6px);
+}
+[data-testid="stDialog"] {
+    background: #111113;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 22px;
+    box-shadow: 0 30px 100px rgba(0, 0, 0, 0.7);
+}
+[data-testid="stDialog"] h2 {
+    font-family: var(--font-sans);
+    font-size: 1.32rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em;
+    color: var(--text);
+}
+.how-intro {
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    margin-bottom: 1.1rem;
+}
+.flow-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.flow-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.8rem;
+    padding: 0.82rem 0.95rem;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: #0b0b0c;
+}
+.flow-item.optional {
+    border-style: dashed;
+    opacity: 0.9;
+}
+.flow-item.final {
+    border-color: rgba(41, 151, 255, 0.32);
+    background: rgba(41, 151, 255, 0.05);
+}
+.flow-num {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: #6cb6ff;
+    padding-top: 0.13rem;
+    flex: 0 0 1.5rem;
+}
+.flow-item.optional .flow-num {
+    color: var(--text-tertiary);
+}
+.flow-title {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 0.15rem;
+}
+.flow-desc {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+.flow-branch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.1rem 0 0.1rem 0.95rem;
+}
+.flow-pill {
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 0.26rem 0.58rem;
+    border-radius: 999px;
+}
+.flow-pill.good {
+    color: #7ee787;
+    background: rgba(48, 209, 88, 0.10);
+    border: 1px solid rgba(48, 209, 88, 0.22);
+}
+.flow-pill.warn {
+    color: #ffd60a;
+    background: rgba(255, 214, 10, 0.09);
+    border: 1px solid rgba(255, 214, 10, 0.22);
+}
+
 /* ---------------- Trace content ---------------- */
 
 .trace-summary {
@@ -1356,6 +1506,12 @@ def render_hero() -> None:
     )
 
 
+@st.dialog("How Verity works", width="large")
+def show_how_it_works() -> None:
+    """Modal explaining the corrective RAG loop."""
+    _render_html(HOW_IT_WORKS_HTML)
+
+
 def section_header(title: str, description: str) -> None:
     _render_html(
         '<div class="section-head">'
@@ -1458,6 +1614,9 @@ def main() -> None:
     _render_html(THEME_CSS)
     render_sidebar()
     render_hero()
+    with st.container(key="hero_actions"):
+        if st.button("How it works", key="how_it_works_trigger"):
+            show_how_it_works()
 
     api_key = str(st.session_state.get("openrouter_api_key", "")).strip()
     model = str(st.session_state.get("openrouter_model", "")).strip()

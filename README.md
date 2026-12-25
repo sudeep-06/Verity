@@ -36,7 +36,12 @@ Verity ships with a custom dark Streamlit theme defined in `.streamlit/config.to
 - **Knowledge base** — choose a document URL or upload a file. Chunks are embedded through OpenRouter and stored in Qdrant; the card reports the chunk count, vector width and collection name once indexed.
 - **Question** — ask a question or pick one of the starter prompts.
 - **Workflow trace** — follow the path taken by the agent (`Retrieval → Relevance grading → Query rewrite → Web search → Answer synthesis`) and expand any step to inspect its evidence.
+- **How it works** — a button beside the hero opens a flow dialog showing the five-step corrective loop and the branch between sufficient and weak evidence.
 - **Answer** — read the grounded response with clickable source chips.
+
+## Landing page
+
+`index.html` is a standalone dark landing page for Verity with a **How it works** flow dialog and a **Launch app** button. It has no build step; enable GitHub Pages from the `main` branch (repository root) to publish it. If your Streamlit deployment uses a different address, update the `https://corrective-rag-agent.streamlit.app` links in `index.html`.
 
 ## Corrective workflow
 
