@@ -38,7 +38,7 @@ QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 DEFAULT_DOC_URL = os.getenv("DEFAULT_DOC_URL", "https://arxiv.org/pdf/2307.09288.pdf")
 APP_NAME = "Verity"
 APP_TITLE = "Verity · Corrective RAG Agent"
-APP_URL = "https://github.com/sudeep-06/corrective-rag-agent"
+APP_URL = "https://github.com/sudeep-06/Verity-Corrective_RAG"
 
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100

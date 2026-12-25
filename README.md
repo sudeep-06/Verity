@@ -90,8 +90,8 @@ Document relevance grading
 Clone the repository:
 
 ```bash
-git clone https://github.com/sudeep-06/corrective-rag-agent.git
-cd corrective-rag-agent
+git clone https://github.com/sudeep-06/Verity-Corrective_RAG.git
+cd Verity-Corrective_RAG
 ```
 
 Start a local Qdrant instance:
